@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
+const Database = require('better-sqlite3');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
@@ -79,10 +80,13 @@ function request(port, route, options) {
   return fetch(`http://127.0.0.1:${port}${route}`, options);
 }
 
-function jsonOptions(method, body) {
+function jsonOptions(method, body, cookie) {
   return {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(cookie ? { cookie } : {}),
+    },
     body: JSON.stringify(body),
   };
 }
@@ -109,13 +113,49 @@ test('CRUD berjalan, input divalidasi, dan data bertahan setelah server restart'
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  const invalid = await request(port, '/tasks', jsonOptions('POST', { title: '   ' }));
+  const anonymousList = await request(port, '/tasks');
+  const anonymousCreate = await request(
+    port,
+    '/tasks',
+    jsonOptions('POST', { title: 'Task tanpa login' }),
+  );
+  const anonymousDetail = await request(port, '/tasks/1');
+  const anonymousUpdate = await request(
+    port,
+    '/tasks/1',
+    jsonOptions('PATCH', { completed: true }),
+  );
+  const anonymousDelete = await request(port, '/tasks/1', { method: 'DELETE' });
+  assert.equal(anonymousList.status, 401);
+  assert.equal(anonymousCreate.status, 401);
+  assert.equal(anonymousDetail.status, 401);
+  assert.equal(anonymousUpdate.status, 401);
+  assert.equal(anonymousDelete.status, 401);
+
+  const registration = await request(
+    port,
+    '/auth/register',
+    jsonOptions('POST', { email: 'owner@example.test', password: 'owner-password-123' }),
+  );
+  assert.equal(registration.status, 202);
+  const login = await request(
+    port,
+    '/auth/login',
+    jsonOptions('POST', { email: 'owner@example.test', password: 'owner-password-123' }),
+  );
+  const ownerCookie = cookieFrom(login);
+
+  const invalid = await request(
+    port,
+    '/tasks',
+    jsonOptions('POST', { title: '   ' }, ownerCookie),
+  );
   assert.equal(invalid.status, 400);
 
   const createdResponse = await request(
     port,
     '/tasks',
-    jsonOptions('POST', { title: '  Baca materi Express  ' }),
+    jsonOptions('POST', { title: '  Baca materi Express  ' }, ownerCookie),
   );
   assert.equal(createdResponse.status, 201);
   assert.match(createdResponse.headers.get('location'), /^\/tasks\/\d+$/);
@@ -124,16 +164,18 @@ test('CRUD berjalan, input divalidasi, dan data bertahan setelah server restart'
   assert.equal(created.completed, false);
   assert.ok(Number.isInteger(created.id));
 
-  const listResponse = await request(port, '/tasks');
+  const listResponse = await request(port, '/tasks', { headers: { cookie: ownerCookie } });
   assert.deepEqual(await listResponse.json(), [created]);
 
-  const detailResponse = await request(port, `/tasks/${created.id}`);
+  const detailResponse = await request(port, `/tasks/${created.id}`, {
+    headers: { cookie: ownerCookie },
+  });
   assert.deepEqual(await detailResponse.json(), created);
 
   const updatedResponse = await request(
     port,
     `/tasks/${created.id}`,
-    jsonOptions('PATCH', { completed: true }),
+    jsonOptions('PATCH', { completed: true }, ownerCookie),
   );
   assert.equal(updatedResponse.status, 200);
   assert.deepEqual(await updatedResponse.json(), {
@@ -144,25 +186,63 @@ test('CRUD berjalan, input divalidasi, dan data bertahan setelah server restart'
   const invalidUpdate = await request(
     port,
     `/tasks/${created.id}`,
-    jsonOptions('PATCH', { completed: 'true' }),
+    jsonOptions('PATCH', { completed: 'true' }, ownerCookie),
   );
   assert.equal(invalidUpdate.status, 400);
+
+  const otherRegistration = await request(
+    port,
+    '/auth/register',
+    jsonOptions('POST', { email: 'other@example.test', password: 'other-password-123' }),
+  );
+  assert.equal(otherRegistration.status, 202);
+  const otherLogin = await request(
+    port,
+    '/auth/login',
+    jsonOptions('POST', { email: 'other@example.test', password: 'other-password-123' }),
+  );
+  const otherCookie = cookieFrom(otherLogin);
+
+  const otherList = await request(port, '/tasks', { headers: { cookie: otherCookie } });
+  assert.deepEqual(await otherList.json(), []);
+  const otherDetail = await request(port, `/tasks/${created.id}`, {
+    headers: { cookie: otherCookie },
+  });
+  assert.equal(otherDetail.status, 404);
+  const otherUpdate = await request(
+    port,
+    `/tasks/${created.id}`,
+    jsonOptions('PATCH', { title: 'Bukan milik akun ini' }, otherCookie),
+  );
+  assert.equal(otherUpdate.status, 404);
+  const otherDelete = await request(port, `/tasks/${created.id}`, {
+    method: 'DELETE',
+    headers: { cookie: otherCookie },
+  });
+  assert.equal(otherDelete.status, 404);
 
   await stopServer(server);
   server = null;
   server = await startServer(port, databasePath);
 
-  const afterRestartResponse = await request(port, `/tasks/${created.id}`);
+  const afterRestartResponse = await request(port, `/tasks/${created.id}`, {
+    headers: { cookie: ownerCookie },
+  });
   assert.equal(afterRestartResponse.status, 200);
   assert.deepEqual(await afterRestartResponse.json(), {
     ...created,
     completed: true,
   });
 
-  const deleteResponse = await request(port, `/tasks/${created.id}`, { method: 'DELETE' });
+  const deleteResponse = await request(port, `/tasks/${created.id}`, {
+    method: 'DELETE',
+    headers: { cookie: ownerCookie },
+  });
   assert.equal(deleteResponse.status, 204);
 
-  const missingResponse = await request(port, `/tasks/${created.id}`);
+  const missingResponse = await request(port, `/tasks/${created.id}`, {
+    headers: { cookie: ownerCookie },
+  });
   assert.equal(missingResponse.status, 404);
 });
 
@@ -216,16 +296,23 @@ test('register, login, akses admin, logout, dan sesi kedaluwarsa', async (t) => 
     '/auth/register',
     jsonOptions('POST', { email: userEmail, password: userPassword, role: 'admin' }),
   );
-  assert.equal(registration.status, 201);
-  const user = await registration.json();
-  assert.deepEqual(user, { id: 2, email: userEmail, role: 'user' });
+  assert.equal(registration.status, 202);
+  const registrationBody = await registration.json();
+  const verificationDb = new Database(databasePath);
+  const registeredAccount = verificationDb.prepare(
+    'SELECT password_hash FROM users WHERE email = ?',
+  ).get(userEmail);
+  verificationDb.close();
+  assert.match(registeredAccount.password_hash, /^\$2[ab]\$12\$/);
+  assert.notEqual(registeredAccount.password_hash, userPassword);
 
   const duplicateRegistration = await request(
     port,
     '/auth/register',
     jsonOptions('POST', { email: userEmail, password: userPassword }),
   );
-  assert.equal(duplicateRegistration.status, 409);
+  assert.equal(duplicateRegistration.status, 202);
+  assert.deepEqual(await duplicateRegistration.json(), registrationBody);
 
   const unknownLogin = await request(
     port,
@@ -247,6 +334,11 @@ test('register, login, akses admin, logout, dan sesi kedaluwarsa', async (t) => 
     jsonOptions('POST', { email: userEmail, password: userPassword }),
   );
   assert.equal(userLogin.status, 200);
+  assert.deepEqual(await userLogin.json(), {
+    id: 2,
+    email: userEmail,
+    role: 'user',
+  });
   const userCookie = cookieFrom(userLogin);
   const userAdminAccess = await request(port, '/admin/users', {
     headers: { cookie: userCookie },
@@ -283,6 +375,34 @@ test('register, login, akses admin, logout, dan sesi kedaluwarsa', async (t) => 
   });
   assert.equal(accessAfterLogout.status, 401);
 
+  const duplicateAtLimit = await request(
+    port,
+    '/auth/register',
+    jsonOptions('POST', { email: userEmail, password: userPassword }),
+  );
+  assert.equal(duplicateAtLimit.status, 202);
+  const registrationRateLimited = await request(
+    port,
+    '/auth/register',
+    jsonOptions('POST', { email: 'new@example.test', password: userPassword }),
+  );
+  assert.equal(registrationRateLimited.status, 429);
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const failedLogin = await request(
+      port,
+      '/auth/login',
+      jsonOptions('POST', { email: userEmail, password: 'wrong-password-123' }),
+    );
+    assert.equal(failedLogin.status, 401);
+  }
+  const loginRateLimited = await request(
+    port,
+    '/auth/login',
+    jsonOptions('POST', { email: userEmail, password: 'wrong-password-123' }),
+  );
+  assert.equal(loginRateLimited.status, 429);
+
   await stopServer(server);
   server = null;
   server = await startServer(port, databasePath, 1);
@@ -298,4 +418,60 @@ test('register, login, akses admin, logout, dan sesi kedaluwarsa', async (t) => 
     headers: { cookie: shortSessionCookie },
   });
   assert.equal(accessAfterExpiry.status, 401);
+});
+
+test('migrasi mempertahankan task lama tanpa menebak pemiliknya', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-migration-'));
+  const databasePath = path.join(directory, 'tasks.sqlite');
+  const legacyDb = new Database(databasePath);
+  legacyDb.exec(`
+    CREATE TABLE tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1))
+    )
+  `);
+  legacyDb.prepare('INSERT INTO tasks (title, completed) VALUES (?, ?)').run('Task lama', 0);
+  legacyDb.close();
+
+  const port = await getAvailablePort();
+  let server = await startServer(port, databasePath);
+  t.after(async () => {
+    if (server) {
+      await stopServer(server);
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  const email = 'new-owner@example.test';
+  const password = 'new-owner-password-123';
+  const registration = await request(
+    port,
+    '/auth/register',
+    jsonOptions('POST', { email, password }),
+  );
+  assert.equal(registration.status, 202);
+  const login = await request(port, '/auth/login', jsonOptions('POST', { email, password }));
+  const cookie = cookieFrom(login);
+
+  const visibleTasks = await request(port, '/tasks', { headers: { cookie } });
+  assert.deepEqual(await visibleTasks.json(), []);
+  const legacyDetail = await request(port, '/tasks/1', { headers: { cookie } });
+  assert.equal(legacyDetail.status, 404);
+
+  const migratedDb = new Database(databasePath);
+  const legacyTask = migratedDb.prepare(
+    'SELECT id, title, completed, user_id FROM tasks WHERE id = ?',
+  ).get(1);
+  assert.deepEqual(legacyTask, {
+    id: 1,
+    title: 'Task lama',
+    completed: 0,
+    user_id: null,
+  });
+  const taskForeignKeys = migratedDb.pragma('foreign_key_list(tasks)');
+  assert.ok(taskForeignKeys.some(
+    (foreignKey) => foreignKey.table === 'users' && foreignKey.from === 'user_id',
+  ));
+  migratedDb.close();
 });

@@ -2,9 +2,13 @@ const crypto = require('node:crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { isValidPassword, normalizeEmail } = require('./authValidation');
+const { createRateLimiter } = require('./rateLimit');
 
 const SESSION_COOKIE = 'sid';
 const LOGIN_ERROR = { error: 'Email atau kata sandi salah.' };
+const REGISTRATION_RESPONSE = {
+  message: 'Jika email dapat didaftarkan, proses pendaftaran telah diterima.',
+};
 
 function readSessionCookie(req) {
   const cookieHeader = req.headers.cookie || '';
@@ -22,6 +26,8 @@ function createAuth(db, { sessionSecret, sessionTtlSeconds, secureCookies }) {
   }
 
   const router = express.Router();
+  const limitRegistration = createRateLimiter(5, 15 * 60 * 1000);
+  const limitLogin = createRateLimiter(10, 15 * 60 * 1000);
   const dummyPasswordHash = bcrypt.hashSync(
     crypto.randomBytes(32).toString('hex'),
     12,
@@ -32,7 +38,7 @@ function createAuth(db, { sessionSecret, sessionTtlSeconds, secureCookies }) {
     .update(sessionId)
     .digest('hex');
 
-  router.post('/auth/register', async (req, res, next) => {
+  router.post('/auth/register', limitRegistration, async (req, res, next) => {
     const body = req.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return res.status(400).json({ error: 'Body harus berupa object JSON.' });
@@ -50,24 +56,20 @@ function createAuth(db, { sessionSecret, sessionTtlSeconds, secureCookies }) {
 
     try {
       const passwordHash = await bcrypt.hash(body.password, 12);
-      const result = db.prepare(
+      db.prepare(
         'INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)',
       ).run(email, passwordHash, 'user');
 
-      res.status(201).json({
-        id: Number(result.lastInsertRowid),
-        email,
-        role: 'user',
-      });
+      res.status(202).json(REGISTRATION_RESPONSE);
     } catch (error) {
       if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-        return res.status(409).json({ error: 'Email sudah terdaftar.' });
+        return res.status(202).json(REGISTRATION_RESPONSE);
       }
       next(error);
     }
   });
 
-  router.post('/auth/login', async (req, res, next) => {
+  router.post('/auth/login', limitLogin, async (req, res, next) => {
     const body = req.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return res.status(400).json({ error: 'Body harus berupa object JSON.' });

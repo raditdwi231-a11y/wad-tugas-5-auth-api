@@ -21,18 +21,22 @@ function createApp(db, options) {
     return Number.isSafeInteger(id) ? id : null;
   };
 
-  app.get('/tasks', (_req, res) => {
-    const rows = db.prepare('SELECT id, title, completed FROM tasks ORDER BY id').all();
+  app.get('/tasks', auth.requireAuth, (req, res) => {
+    const rows = db.prepare(
+      'SELECT id, title, completed FROM tasks WHERE user_id = ? ORDER BY id',
+    ).all(req.authUser.id);
     res.json(rows.map(taskFromRow));
   });
 
-  app.get('/tasks/:id', (req, res) => {
+  app.get('/tasks/:id', auth.requireAuth, (req, res) => {
     const id = parseTaskId(req.params.id);
     if (id === null) {
       return res.status(400).json({ error: 'ID tugas harus berupa bilangan bulat positif.' });
     }
 
-    const row = db.prepare('SELECT id, title, completed FROM tasks WHERE id = ?').get(id);
+    const row = db.prepare(
+      'SELECT id, title, completed FROM tasks WHERE id = ? AND user_id = ?',
+    ).get(id, req.authUser.id);
     if (!row) {
       return res.status(404).json({ error: 'Tugas tidak ditemukan.' });
     }
@@ -40,7 +44,7 @@ function createApp(db, options) {
     res.json(taskFromRow(row));
   });
 
-  app.post('/tasks', (req, res) => {
+  app.post('/tasks', auth.requireAuth, (req, res) => {
     const { title } = req.body ?? {};
     if (typeof title !== 'string' || title.trim().length === 0 || title.trim().length > 200) {
       return res.status(400).json({
@@ -49,16 +53,16 @@ function createApp(db, options) {
     }
 
     const result = db.prepare(
-      'INSERT INTO tasks (title, completed) VALUES (?, ?)',
-    ).run(title.trim(), 0);
+      'INSERT INTO tasks (title, completed, user_id) VALUES (?, ?, ?)',
+    ).run(title.trim(), 0, req.authUser.id);
     const row = db.prepare(
-      'SELECT id, title, completed FROM tasks WHERE id = ?',
-    ).get(Number(result.lastInsertRowid));
+      'SELECT id, title, completed FROM tasks WHERE id = ? AND user_id = ?',
+    ).get(Number(result.lastInsertRowid), req.authUser.id);
 
     res.location(`/tasks/${row.id}`).status(201).json(taskFromRow(row));
   });
 
-  app.patch('/tasks/:id', (req, res) => {
+  app.patch('/tasks/:id', auth.requireAuth, (req, res) => {
     const id = parseTaskId(req.params.id);
     if (id === null) {
       return res.status(400).json({ error: 'ID tugas harus berupa bilangan bulat positif.' });
@@ -90,8 +94,8 @@ function createApp(db, options) {
     }
 
     const existing = db.prepare(
-      'SELECT id, title, completed FROM tasks WHERE id = ?',
-    ).get(id);
+      'SELECT id, title, completed FROM tasks WHERE id = ? AND user_id = ?',
+    ).get(id, req.authUser.id);
     if (!existing) {
       return res.status(404).json({ error: 'Tugas tidak ditemukan.' });
     }
@@ -101,22 +105,24 @@ function createApp(db, options) {
       ? Number(body.completed)
       : existing.completed;
 
-    db.prepare('UPDATE tasks SET title = ?, completed = ? WHERE id = ?')
-      .run(title, completed, id);
+    db.prepare('UPDATE tasks SET title = ?, completed = ? WHERE id = ? AND user_id = ?')
+      .run(title, completed, id, req.authUser.id);
 
     const updated = db.prepare(
-      'SELECT id, title, completed FROM tasks WHERE id = ?',
-    ).get(id);
+      'SELECT id, title, completed FROM tasks WHERE id = ? AND user_id = ?',
+    ).get(id, req.authUser.id);
     res.json(taskFromRow(updated));
   });
 
-  app.delete('/tasks/:id', (req, res) => {
+  app.delete('/tasks/:id', auth.requireAuth, (req, res) => {
     const id = parseTaskId(req.params.id);
     if (id === null) {
       return res.status(400).json({ error: 'ID tugas harus berupa bilangan bulat positif.' });
     }
 
-    const result = db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+    const result = db.prepare(
+      'DELETE FROM tasks WHERE id = ? AND user_id = ?',
+    ).run(id, req.authUser.id);
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Tugas tidak ditemukan.' });
     }

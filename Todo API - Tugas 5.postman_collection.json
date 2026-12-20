@@ -1,0 +1,1025 @@
+{
+  "info": {
+    "_postman_id": "66ab04f1-fc4c-42d2-b178-fcc29bf0d605",
+    "name": "Todo API - Tugas 5 WAD",
+    "description": "Koleksi manual untuk API lokal. Cookie sid dikelola Postman Cookie Jar; file collection tidak menyimpan session ID. Atur adminEmail dan adminPassword dalam Postman Environment lokal, jangan ekspor Environment berisi password. Data akun biasa dummy; email unik dibuat otomatis saat request registrasi pertama. Untuk menguji sesi lama, salin sid dari Cookie Manager sebelum logout, lalu tempel sementara pada header Cookie request replay sesudah logout; kosongkan lagi dan jangan simpan/export collection. Untuk session expiry, atur SESSION_TTL_SECONDS=5 di .env, restart API, login, salin sid, tunggu lebih dari 5 detik, tempel sid ke header Cookie request expiry, lalu kirim. Rate limit: restart server, lalu jalankan folder register 6 iterasi atau folder login 11 iterasi lewat Collection Runner; skrip tes memeriksa status tiap iterasi dan mengharapkan 429 pada percobaan terakhir. Password hash bukan endpoint API; verifikasi lokal dengan SQLite: SELECT email, substr(password_hash,1,7) || '...' AS hash_prefix FROM users WHERE email='<email dummy>'; hash bcrypt diawali $2a$ atau $2b$. Jangan memakai akun/data sungguhan untuk screenshot.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 - CRUD tanpa login (401)",
+      "description": "Menggunakan host 127.0.0.1 yang berbeda dari localhost agar cookie sesi localhost tidak ikut terkirim.",
+      "item": [
+        {
+          "name": "GET daftar task tanpa sesi",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{anonymousBaseUrl}}/tasks"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tanpa sesi mendapat 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET detail task tanpa sesi",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{anonymousBaseUrl}}/tasks/1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tanpa sesi mendapat 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST task tanpa sesi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Task dummy tanpa sesi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{anonymousBaseUrl}}/tasks"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tanpa sesi mendapat 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH task tanpa sesi",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"completed\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{anonymousBaseUrl}}/tasks/1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tanpa sesi mendapat 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE task tanpa sesi",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{anonymousBaseUrl}}/tasks/1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tanpa sesi mendapat 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Registrasi dan login user",
+      "item": [
+        {
+          "name": "Daftar user (coba kirim role admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const runId = Date.now();",
+                  "pm.collectionVariables.set('userEmail', 'wad.student.' + runId + '@example.test');",
+                  "pm.collectionVariables.set('otherUserEmail', 'wad.other.' + runId + '@example.test');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Registrasi diterima dengan pesan generik', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(pm.response.json()).to.eql({ message: 'Jika email dapat didaftarkan, proses pendaftaran telah diterima.' });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\",\n  \"role\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Daftar email yang sama",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Email duplikat tidak dibedakan dari email baru', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(pm.response.json()).to.eql({ message: 'Jika email dapat didaftarkan, proses pendaftaran telah diterima.' });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login dengan email tidak dikenal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login gagal dengan pesan umum', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Email atau kata sandi salah.' });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"missing@example.test\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Login dengan kata sandi salah",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login gagal dengan pesan umum', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Email atau kata sandi salah.' });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{wrongPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Login user (memastikan role tetap user)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login berhasil dengan role user', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().role).to.eql('user');",
+                  "});",
+                  "pm.test('Cookie sesi HttpOnly diterbitkan', function () {",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie') || '').to.include('HttpOnly');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - CRUD milik sendiri dan isolasi pengguna",
+      "item": [
+        {
+          "name": "POST buat task sendiri",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Task berhasil dibuat', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().completed).to.eql(false);",
+                  "});",
+                  "pm.collectionVariables.set('taskId', String(pm.response.json().id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Tugas dummy untuk bukti Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/tasks"
+          }
+        },
+        {
+          "name": "GET daftar task milik sendiri",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Daftar hanya memuat task sendiri', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().some(function (task) { return String(task.id) === String(pm.collectionVariables.get('taskId')); })).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks"
+          }
+        },
+        {
+          "name": "GET detail task milik sendiri",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Detail task sendiri dapat dibaca', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get('taskId')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "PATCH ubah task sendiri",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Task sendiri berhasil diubah', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().completed).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Tugas dummy selesai\",\n  \"completed\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Daftar user kedua",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Registrasi user kedua diterima', function () { pm.response.to.have.status(202); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{otherUserEmail}}\",\n  \"password\": \"{{otherUserPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login user kedua",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login user kedua berhasil dan role tetap user', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().role).to.eql('user');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie') || '').to.include('HttpOnly');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{otherUserEmail}}\",\n  \"password\": \"{{otherUserPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "GET daftar task user kedua",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('User kedua tidak melihat task user pertama', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks"
+          }
+        },
+        {
+          "name": "GET task user pertama sebagai user kedua (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Task milik orang lain tidak ditemukan', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "PATCH task user pertama sebagai user kedua (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('User kedua tidak dapat mengubah task user pertama', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Tidak boleh diubah\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "DELETE task user pertama sebagai user kedua (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('User kedua tidak dapat menghapus task user pertama', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Logout dan akses admin",
+      "item": [
+        {
+          "name": "GET admin sebagai user biasa (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('User biasa mendapat 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/admin/users"
+          }
+        },
+        {
+          "name": "Logout user kedua",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Logout menghapus cookie', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('Max-Age=0');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/auth/logout"
+          }
+        },
+        {
+          "name": "Gunakan ulang sesi yang sudah logout (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cookieHeader = pm.request.headers.get('Cookie') || '';",
+                  "pm.test('Cookie lama benar-benar dikirim ulang', function () { pm.expect(cookieHeader).to.match(/^sid=[a-f0-9]{64}$/); });",
+                  "pm.test('Sesi yang sudah dicabut ditolak', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "sid="
+              }
+            ],
+            "url": "{{baseUrl}}/tasks"
+          },
+          "description": "Tes manual. Sebelum logout, salin nilai sid dari response Set-Cookie atau Postman Cookie Manager. Setelah logout, tempel sementara sebagai nilai header Cookie: sid=... di request ini. Jangan simpan/export collection setelah menempelkan token; kosongkan header setelah tes."
+        },
+        {
+          "name": "Login kembali sebagai user pertama",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login user pertama berhasil', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().role).to.eql('user');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "DELETE task milik sendiri",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Pemilik dapat menghapus task', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Login admin lokal",
+          "description": "Isi adminEmail dan adminPassword pada Postman Environment lokal. Buat akun admin lokal dengan npm run create-admin.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login admin berhasil dan cookie HttpOnly diterbitkan', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().role).to.eql('admin');",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie') || '').to.include('HttpOnly');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "GET admin sebagai admin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Admin mendapat 200 tanpa hash password', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(JSON.stringify(pm.response.json())).not.to.include('password_hash');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/admin/users"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Manual - Session expiry (jalankan terpisah)",
+      "description": "Untuk screenshot: ubah SESSION_TTL_SECONDS menjadi 5 di .env, restart API, jalankan request login ini, tunggu lebih dari 5 detik, lalu jalankan request berikutnya. Jangan jalankan folder ini langsung sebagai satu batch.",
+      "item": [
+        {
+          "name": "Login untuk membuat sesi pendek",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login membuat sesi pendek', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie') || '').to.include('HttpOnly');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          },
+          "description": "Kirim setelah server direstart dengan SESSION_TTL_SECONDS=5. Salin sid dari Set-Cookie untuk request expiry berikutnya; jangan simpan nilainya ke collection."
+        },
+        {
+          "name": "GET task setelah sesi kedaluwarsa (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cookieHeader = pm.request.headers.get('Cookie') || '';",
+                  "pm.test('ID sesi lama dikirim setelah TTL lewat', function () { pm.expect(cookieHeader).to.match(/^sid=[a-f0-9]{64}$/); });",
+                  "pm.test('Sesi kedaluwarsa ditolak', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "sid="
+              }
+            ],
+            "url": "{{baseUrl}}/tasks"
+          },
+          "description": "Tunggu lebih dari SESSION_TTL_SECONDS sejak login, lalu tempel sid yang disalin ke header Cookie: sid=... untuk memastikan server menolak ID sesi lama. Hapus nilainya setelah tes."
+        }
+      ]
+    },
+    {
+      "name": "Manual - Rate limit register (Collection Runner, 6 iterasi)",
+      "description": "Restart server agar penghitung in-memory bersih. Di Collection Runner jalankan request anak ini 6 iterasi. pm.info.iteration memastikan iterasi 1-5 mendapat 202 dan iterasi 6 benar-benar mendapat 429.",
+      "item": [
+        {
+          "name": "POST register berulang",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempt = Number(pm.info.iteration || 0) + 1;",
+                  "const iterationCount = Number(pm.info.iterationCount || 1);",
+                  "if (iterationCount >= 6) {",
+                  "  const expectedStatus = attempt <= 5 ? 202 : 429;",
+                  "  pm.test('Register iterasi ' + attempt + ' mendapat status yang tepat', function () { pm.response.to.have.status(expectedStatus); });",
+                  "} else {",
+                  "  pm.test('Jalankan Collection Runner 6 iterasi untuk memeriksa 429', function () { pm.expect([202, 429]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Manual - Rate limit login (Collection Runner, 11 iterasi)",
+      "description": "Restart server agar penghitung in-memory bersih. Di Collection Runner jalankan request anak ini 11 iterasi. pm.info.iteration memastikan iterasi 1-10 mendapat 401 dan iterasi 11 benar-benar mendapat 429.",
+      "item": [
+        {
+          "name": "POST login gagal berulang",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempt = Number(pm.info.iteration || 0) + 1;",
+                  "const iterationCount = Number(pm.info.iterationCount || 1);",
+                  "if (iterationCount >= 11) {",
+                  "  const expectedStatus = attempt <= 10 ? 401 : 429;",
+                  "  pm.test('Login iterasi ' + attempt + ' mendapat status yang tepat', function () { pm.response.to.have.status(expectedStatus); });",
+                  "} else {",
+                  "  pm.test('Jalankan Collection Runner 11 iterasi untuk memeriksa 429', function () { pm.expect([401, 429]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"missing@example.test\",\n  \"password\": \"{{wrongPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "anonymousBaseUrl",
+      "value": "http://127.0.0.1:3000",
+      "type": "string"
+    },
+    {
+      "key": "userEmail",
+      "value": "wad.student@example.test",
+      "type": "string"
+    },
+    {
+      "key": "userPassword",
+      "value": "Dummy-Student-Password-123!",
+      "type": "string"
+    },
+    {
+      "key": "otherUserEmail",
+      "value": "wad.other@example.test",
+      "type": "string"
+    },
+    {
+      "key": "otherUserPassword",
+      "value": "Dummy-Other-Password-123!",
+      "type": "string"
+    },
+    {
+      "key": "wrongPassword",
+      "value": "Dummy-Wrong-Password-123!",
+      "type": "string"
+    },
+    {
+      "key": "adminEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "taskId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
